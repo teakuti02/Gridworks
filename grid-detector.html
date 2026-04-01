@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GridScan — Wall & Column Detector</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #0a0b0d;
+    --surface: #111318;
+    --surface2: #181c24;
+    --border: #252b38;
+    --accent: #e8ff47;
+    --accent2: #47b8ff;
+    --danger: #ff4747;
+    --text: #e8ecf4;
+    --muted: #5a6278;
+    --radius: 12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  /* Noise texture overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.4;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 28px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: 1fr 1fr 1fr;
+    gap: 2px;
+    padding: 5px;
+  }
+
+  .logo-icon span {
+    background: var(--bg);
+    border-radius: 1px;
+  }
+
+  .logo-icon span:nth-child(2), .logo-icon span:nth-child(4),
+  .logo-icon span:nth-child(6), .logo-icon span:nth-child(8) {
+    background: #0a0b0d88;
+  }
+
+  .logo h1 {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+  }
+
+  .logo h1 span { color: var(--accent); }
+
+  .badge {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    padding: 4px 10px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+  }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr;
+    max-width: 1100px;
+    margin: 0 auto;
+    width: 100%;
+    padding: 28px 20px;
+    gap: 24px;
+  }
+
+  @media (min-width: 768px) {
+    main { grid-template-columns: 340px 1fr; padding: 36px 28px; }
+  }
+
+  /* PANEL */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .panel-header .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .panel-body { padding: 20px; }
+
+  /* UPLOAD ZONE */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 32px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    background: var(--surface2);
+  }
+
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: #e8ff470a;
+  }
+
+  .upload-zone input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .upload-icon {
+    width: 48px; height: 48px;
+    margin: 0 auto 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+  }
+
+  .upload-zone p { font-size: 14px; color: var(--muted); line-height: 1.5; }
+  .upload-zone strong { color: var(--text); }
+
+  /* API KEY */
+  .field { margin-bottom: 16px; }
+  .field label {
+    display: block;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+
+  .field input, .field select {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .field input:focus, .field select:focus {
+    border-color: var(--accent);
+  }
+
+  /* BUTTON */
+  .btn {
+    width: 100%;
+    padding: 14px;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 8px;
+    font-family: 'Syne', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .btn:hover:not(:disabled) {
+    background: #f4ff6e;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px #e8ff4730;
+  }
+
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .btn.secondary {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    margin-top: 10px;
+  }
+  .btn.secondary:hover:not(:disabled) {
+    background: var(--border);
+    box-shadow: none;
+  }
+
+  /* PREVIEW */
+  .preview-thumb {
+    width: 100%;
+    aspect-ratio: 16/9;
+    background: var(--surface2);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+  }
+
+  .preview-thumb img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+  }
+
+  .preview-thumb .empty {
+    color: var(--muted);
+    font-size: 12px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  /* RESULT PANEL */
+  .result-area {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-height: 400px;
+  }
+
+  .result-canvas-wrap {
+    position: relative;
+    background: var(--surface2);
+    flex: 1;
+    min-height: 300px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  canvas {
+    max-width: 100%;
+    max-height: 60vh;
+    display: block;
+  }
+
+  .placeholder-msg {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--muted);
+  }
+
+  .placeholder-msg .big { font-size: 48px; margin-bottom: 12px; }
+  .placeholder-msg p { font-size: 14px; line-height: 1.6; }
+
+  /* STATS */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--border);
+    border-top: 1px solid var(--border);
+  }
+
+  .stat {
+    background: var(--surface);
+    padding: 14px 16px;
+    text-align: center;
+  }
+
+  .stat .val {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+
+  .stat .lbl {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+
+  /* LOADING */
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: #0a0b0dcc;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    backdrop-filter: blur(4px);
+  }
+
+  .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-overlay p {
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    color: var(--muted);
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes pulse { 0%,100%{opacity:0.5} 50%{opacity:1} }
+
+  /* ERROR / SUCCESS */
+  .alert {
+    padding: 12px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    margin-top: 12px;
+    font-family: 'DM Mono', monospace;
+    line-height: 1.5;
+  }
+
+  .alert.error { background: #ff474715; border: 1px solid #ff474740; color: #ff8080; }
+  .alert.success { background: #e8ff4710; border: 1px solid #e8ff4730; color: var(--accent); }
+
+  /* DETECTION LIST */
+  .detection-list {
+    padding: 16px 20px;
+    border-top: 1px solid var(--border);
+    max-height: 180px;
+    overflow-y: auto;
+  }
+
+  .detection-list h3 {
+    font-size: 11px;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    margin-bottom: 10px;
+  }
+
+  .det-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  .det-item:last-child { border-bottom: none; }
+
+  .det-color {
+    width: 10px; height: 10px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  .det-label { color: var(--text); flex: 1; }
+  .det-conf { color: var(--muted); }
+
+  /* GRID TOGGLE */
+  .toggle-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+
+  .toggle-btn {
+    flex: 1;
+    padding: 8px 12px;
+    font-size: 11px;
+    font-family: 'DM Mono', monospace;
+    font-weight: 500;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    text-align: center;
+  }
+
+  .toggle-btn.active {
+    border-color: var(--accent2);
+    color: var(--accent2);
+    background: #47b8ff10;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .download-row {
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+    display: none;
+  }
+
+  .download-row.visible { display: block; }
+
+  .btn.download {
+    background: var(--surface2);
+    color: var(--accent2);
+    border: 1px solid #47b8ff40;
+    font-size: 13px;
+    padding: 10px;
+  }
+  .btn.download:hover:not(:disabled) {
+    background: #47b8ff15;
+    box-shadow: none;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <span></span><span></span><span></span>
+      <span></span><span></span><span></span>
+      <span></span><span></span><span></span>
+    </div>
+    <h1>Grid<span>Scan</span></h1>
+  </div>
+  <div class="badge">Roboflow · Powered</div>
+</header>
+
+<main>
+  <!-- LEFT: Controls -->
+  <div style="display:flex; flex-direction:column; gap:16px;">
+
+    <div class="panel">
+      <div class="panel-header"><span class="dot"></span> Upload Image</div>
+      <div class="panel-body">
+        <div class="preview-thumb" id="previewBox">
+          <span class="empty">No image selected</span>
+        </div>
+        <div class="upload-zone" id="uploadZone">
+          <input type="file" accept="image/*" id="fileInput" />
+          <div class="upload-icon">📷</div>
+          <p><strong>Tap to upload</strong> or drag & drop<br>JPG, PNG, WEBP supported</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header"><span class="dot" style="background:var(--accent2);box-shadow:0 0 8px var(--accent2)"></span> Configuration</div>
+      <div class="panel-body">
+        <div class="field">
+          <label>Roboflow API Key</label>
+          <input type="password" id="apiKey" value="PD02BGeqNaF01gcIzcjq" placeholder="Enter API key..." />
+        </div>
+        <div class="field">
+          <label>Workspace</label>
+          <input type="text" id="workspace" value="grid-and-columns" />
+        </div>
+        <div class="field">
+          <label>Workflow ID</label>
+          <input type="text" id="workflowId" value="detect-count-and-visualize" />
+        </div>
+
+        <div class="toggle-row" id="overlayToggles" style="margin-bottom:14px;">
+          <div class="toggle-btn active" data-layer="boxes" onclick="toggleLayer(this)">Boxes</div>
+          <div class="toggle-btn active" data-layer="labels" onclick="toggleLayer(this)">Labels</div>
+          <div class="toggle-btn active" data-layer="grid" onclick="toggleLayer(this)">Grid</div>
+        </div>
+
+        <button class="btn" id="analyzeBtn" onclick="analyze()" disabled>
+          <span>⚡</span> Analyze Image
+        </button>
+        <button class="btn secondary" id="resetBtn" onclick="resetAll()">Reset</button>
+        <div id="alertBox"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT: Result -->
+  <div class="panel" style="display:flex; flex-direction:column; overflow:hidden;">
+    <div class="panel-header"><span class="dot" style="background:#47ff9b;box-shadow:0 0 8px #47ff9b"></span> Detection Result</div>
+
+    <div class="result-canvas-wrap" id="canvasWrap">
+      <div class="placeholder-msg" id="placeholderMsg">
+        <div class="big">🏗️</div>
+        <p>Upload a floor plan or structural image<br>and click <strong>Analyze Image</strong> to detect<br>walls, columns, and generate a grid.</p>
+      </div>
+      <canvas id="resultCanvas" style="display:none;"></canvas>
+      <div class="loading-overlay" id="loadingOverlay" style="display:none;">
+        <div class="spinner"></div>
+        <p id="loadingMsg">Connecting to Roboflow...</p>
+      </div>
+    </div>
+
+    <div class="stats-row" id="statsRow" style="display:none;">
+      <div class="stat"><div class="val" id="statWalls">0</div><div class="lbl">Walls</div></div>
+      <div class="stat"><div class="val" id="statCols">0</div><div class="lbl">Columns</div></div>
+      <div class="stat"><div class="val" id="statTotal">0</div><div class="lbl">Total</div></div>
+    </div>
+
+    <div class="detection-list" id="detectionList" style="display:none;">
+      <h3>Detections</h3>
+      <div id="detItems"></div>
+    </div>
+
+    <div class="download-row" id="downloadRow">
+      <button class="btn download" onclick="downloadResult()">⬇ Download Annotated Image</button>
+    </div>
+  </div>
+</main>
+
+<script>
+  let uploadedFile = null;
+  let lastResult = null;
+  let overlayImg = null;
+  let originalImg = null;
+  let detections = [];
+  const layerState = { boxes: true, labels: true, grid: true };
+
+  const CLASS_COLORS = {
+    wall:   '#e8ff47',
+    column: '#47b8ff',
+    door:   '#ff9447',
+    window: '#47ff9b',
+    default:'#ff47b8'
+  };
+
+  function getColor(cls) {
+    const k = (cls || '').toLowerCase();
+    for (const [key, col] of Object.entries(CLASS_COLORS)) {
+      if (k.includes(key)) return col;
+    }
+    return CLASS_COLORS.default;
+  }
+
+  // Drag & drop
+  const zone = document.getElementById('uploadZone');
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('drag-over');
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  document.getElementById('fileInput').addEventListener('change', e => {
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+  });
+
+  function handleFile(file) {
+    uploadedFile = file;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = document.createElement('img');
+      img.src = ev.target.result;
+      const box = document.getElementById('previewBox');
+      box.innerHTML = '';
+      box.appendChild(img);
+    };
+    reader.readAsDataURL(file);
+    document.getElementById('analyzeBtn').disabled = false;
+    document.getElementById('alertBox').innerHTML = '';
+  }
+
+  async function analyze() {
+    if (!uploadedFile) return;
+    const apiKey = document.getElementById('apiKey').value.trim();
+    const workspace = document.getElementById('workspace').value.trim();
+    const workflowId = document.getElementById('workflowId').value.trim();
+
+    if (!apiKey) { showAlert('Please enter your Roboflow API key.', 'error'); return; }
+
+    showLoading(true, 'Converting image...');
+    document.getElementById('analyzeBtn').disabled = true;
+
+    try {
+      // Convert to base64
+      const base64 = await fileToBase64(uploadedFile);
+      const base64Data = base64.split(',')[1];
+
+      updateLoadingMsg('Sending to Roboflow...');
+
+      // Call Roboflow Workflows API
+      const url = `https://serverless.roboflow.com/${workspace}/${workflowId}?api_key=${apiKey}`;
+      
+      const payload = {
+        inputs: {
+          image: { type: "base64", value: base64Data }
+        }
+      };
+
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(`API error ${resp.status}: ${errText}`);
+      }
+
+      const data = await resp.json();
+      updateLoadingMsg('Rendering detections...');
+
+      await processResult(data, base64);
+
+    } catch (err) {
+      showLoading(false);
+      showAlert('Error: ' + err.message, 'error');
+      document.getElementById('analyzeBtn').disabled = false;
+    }
+  }
+
+  async function processResult(data, base64) {
+    // Parse detections from various Roboflow response shapes
+    detections = extractDetections(data);
+    lastResult = data;
+
+    // Load original image
+    originalImg = await loadImage(base64);
+
+    // Check if Roboflow returned a visualized image
+    const vizBase64 = extractVizImage(data);
+    if (vizBase64) {
+      overlayImg = await loadImage('data:image/jpeg;base64,' + vizBase64);
+    } else {
+      overlayImg = null;
+    }
+
+    renderCanvas();
+    updateStats();
+    renderDetectionList();
+
+    showLoading(false);
+    document.getElementById('placeholderMsg').style.display = 'none';
+    document.getElementById('resultCanvas').style.display = 'block';
+    document.getElementById('statsRow').style.display = 'grid';
+    document.getElementById('detectionList').style.display = detections.length ? 'block' : 'none';
+    document.getElementById('downloadRow').classList.add('visible');
+    document.getElementById('analyzeBtn').disabled = false;
+  }
+
+  function extractDetections(data) {
+    // Handle multiple possible response structures from Roboflow workflows
+    let preds = [];
+    
+    // Try common paths
+    if (Array.isArray(data)) {
+      data = data[0];
+    }
+    
+    const tryPaths = [
+      () => data?.outputs?.[0]?.predictions?.predictions,
+      () => data?.outputs?.predictions?.predictions,
+      () => data?.predictions?.predictions,
+      () => data?.predictions,
+      () => data?.outputs?.[0]?.predictions,
+      () => {
+        // Search recursively for predictions array
+        return findPredictions(data);
+      }
+    ];
+
+    for (const fn of tryPaths) {
+      try {
+        const res = fn();
+        if (Array.isArray(res) && res.length > 0 && res[0]?.class !== undefined) {
+          preds = res;
+          break;
+        }
+      } catch(_) {}
+    }
+
+    return preds;
+  }
+
+  function findPredictions(obj, depth=0) {
+    if (depth > 6 || !obj || typeof obj !== 'object') return null;
+    if (Array.isArray(obj)) {
+      if (obj.length > 0 && obj[0]?.class !== undefined) return obj;
+      for (const item of obj) {
+        const res = findPredictions(item, depth+1);
+        if (res) return res;
+      }
+    } else {
+      for (const val of Object.values(obj)) {
+        const res = findPredictions(val, depth+1);
+        if (res) return res;
+      }
+    }
+    return null;
+  }
+
+  function extractVizImage(data) {
+    // Look for base64 visualization output
+    if (Array.isArray(data)) data = data[0];
+    const tryPaths = [
+      () => data?.outputs?.[0]?.output_image?.value,
+      () => data?.outputs?.output_image?.value,
+      () => data?.visualization,
+    ];
+    for (const fn of tryPaths) {
+      try { const v = fn(); if (v && typeof v === 'string' && v.length > 100) return v; } catch(_) {}
+    }
+    return null;
+  }
+
+  function renderCanvas() {
+    const canvas = document.getElementById('resultCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const img = overlayImg || originalImg;
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw base image (prefer Roboflow viz if available and boxes off)
+    if (overlayImg && layerState.boxes) {
+      ctx.drawImage(overlayImg, 0, 0);
+    } else {
+      ctx.drawImage(originalImg, 0, 0);
+      if (layerState.boxes) drawBoxes(ctx, canvas.width, canvas.height);
+    }
+
+    if (layerState.grid) drawGrid(ctx, canvas.width, canvas.height);
+  }
+
+  function drawBoxes(ctx, w, h) {
+    for (const det of detections) {
+      const color = getColor(det.class);
+      const x = (det.x - det.width/2);
+      const y = (det.y - det.height/2);
+      const bw = det.width;
+      const bh = det.height;
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x, y, bw, bh);
+
+      // Filled corner accents
+      const cs = 10;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, cs, 3); ctx.fillRect(x, y, 3, cs);
+      ctx.fillRect(x+bw-cs, y, cs, 3); ctx.fillRect(x+bw-3, y, 3, cs);
+      ctx.fillRect(x, y+bh-3, cs, 3); ctx.fillRect(x, y+bh-cs, 3, cs);
+      ctx.fillRect(x+bw-cs, y+bh-3, cs, 3); ctx.fillRect(x+bw-3, y+bh-cs, 3, cs);
+
+      if (layerState.labels) {
+        const label = `${det.class} ${Math.round((det.confidence||0)*100)}%`;
+        ctx.font = 'bold 11px DM Mono, monospace';
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y - 20, tw + 10, 18);
+        ctx.fillStyle = '#0a0b0d';
+        ctx.fillText(label, x + 5, y - 6);
+      }
+    }
+  }
+
+  function drawGrid(ctx, w, h) {
+    if (detections.length === 0) {
+      // Draw default grid if no detections
+      drawDefaultGrid(ctx, w, h);
+      return;
+    }
+
+    // Build grid from bounding boxes
+    const xs = new Set([0, w]);
+    const ys = new Set([0, h]);
+
+    for (const det of detections) {
+      xs.add(Math.round(det.x - det.width/2));
+      xs.add(Math.round(det.x + det.width/2));
+      ys.add(Math.round(det.y - det.height/2));
+      ys.add(Math.round(det.y + det.height/2));
+    }
+
+    const sortedX = [...xs].sort((a,b) => a-b);
+    const sortedY = [...ys].sort((a,b) => a-b);
+
+    ctx.save();
+    ctx.strokeStyle = '#47b8ff55';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+
+    for (const x of sortedX) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (const y of sortedY) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    // Grid intersection dots
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#47b8ff99';
+    for (const x of sortedX) {
+      for (const y of sortedY) {
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawDefaultGrid(ctx, w, h) {
+    const cols = 10, rows = 8;
+    ctx.save();
+    ctx.strokeStyle = '#47b8ff33';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    for (let i = 0; i <= cols; i++) {
+      const x = (w/cols)*i;
+      ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,h); ctx.stroke();
+    }
+    for (let j = 0; j <= rows; j++) {
+      const y = (h/rows)*j;
+      ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function updateStats() {
+    let walls = 0, cols = 0;
+    for (const d of detections) {
+      const c = (d.class||'').toLowerCase();
+      if (c.includes('wall')) walls++;
+      else if (c.includes('col')) cols++;
+    }
+    document.getElementById('statWalls').textContent = walls;
+    document.getElementById('statCols').textContent = cols;
+    document.getElementById('statTotal').textContent = detections.length;
+  }
+
+  function renderDetectionList() {
+    const container = document.getElementById('detItems');
+    container.innerHTML = '';
+    for (const det of detections) {
+      const color = getColor(det.class);
+      const div = document.createElement('div');
+      div.className = 'det-item';
+      div.innerHTML = `
+        <div class="det-color" style="background:${color}"></div>
+        <div class="det-label">${det.class}</div>
+        <div class="det-conf">${Math.round((det.confidence||0)*100)}%</div>
+      `;
+      container.appendChild(div);
+    }
+  }
+
+  function toggleLayer(btn) {
+    const layer = btn.dataset.layer;
+    layerState[layer] = !layerState[layer];
+    btn.classList.toggle('active', layerState[layer]);
+    if (originalImg) renderCanvas();
+  }
+
+  function downloadResult() {
+    const canvas = document.getElementById('resultCanvas');
+    const a = document.createElement('a');
+    a.download = 'gridscan-result.png';
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+  }
+
+  function resetAll() {
+    uploadedFile = null; lastResult = null; overlayImg = null;
+    originalImg = null; detections = [];
+    document.getElementById('fileInput').value = '';
+    document.getElementById('previewBox').innerHTML = '<span class="empty">No image selected</span>';
+    document.getElementById('placeholderMsg').style.display = 'block';
+    document.getElementById('resultCanvas').style.display = 'none';
+    document.getElementById('statsRow').style.display = 'none';
+    document.getElementById('detectionList').style.display = 'none';
+    document.getElementById('downloadRow').classList.remove('visible');
+    document.getElementById('alertBox').innerHTML = '';
+    document.getElementById('analyzeBtn').disabled = true;
+  }
+
+  function showLoading(show, msg='') {
+    document.getElementById('loadingOverlay').style.display = show ? 'flex' : 'none';
+    if (msg) document.getElementById('loadingMsg').textContent = msg;
+  }
+
+  function updateLoadingMsg(msg) {
+    document.getElementById('loadingMsg').textContent = msg;
+  }
+
+  function showAlert(msg, type) {
+    document.getElementById('alertBox').innerHTML =
+      `<div class="alert ${type}">${msg}</div>`;
+  }
+
+  function fileToBase64(file) {
+    return new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = rej;
+      r.readAsDataURL(file);
+    });
+  }
+
+  function loadImage(src) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = rej;
+      img.src = src;
+    });
+  }
+</script>
+</body>
+</html>
